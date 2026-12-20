@@ -2,7 +2,7 @@
    La app se pide siempre primero a internet (así las actualizaciones llegan enseguida)
    y solo si no hay conexión se usa la copia guardada.
    Los trozos del mapa (IGN y CARTO) y las librerías se guardan para poder usarlos sin cobertura. */
-const CACHE="copiloto-v3";
+const CACHE="copiloto-v4";
 const TILES="copiloto-mapa-v1";
 const MAX_TILES=4000; /* unos 60-100 MB como mucho; se borran primero los más antiguos */
 const CORE=["./","./index.html","./manifest.webmanifest","./icon-192.png","./icon-512.png"];
@@ -13,7 +13,7 @@ const TILE=/^https:\/\/(www\.ign\.es\/wmts\/|[a-d]\.basemaps\.cartocdn\.com\/)/;
 const tileKey=u=>u.replace(/^https:\/\/[a-d]\.basemaps\.cartocdn\.com\//,"https://a.basemaps.cartocdn.com/");
 
 self.addEventListener("install",e=>{e.waitUntil(caches.open(CACHE).then(c=>c.addAll(CORE)).then(()=>self.skipWaiting()))});
-self.addEventListener("activate",e=>{e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k!==CACHE&&k!==TILES).map(k=>caches.delete(k)))).then(()=>self.clients.claim()))});
+self.addEventListener("activate",e=>{e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>/^copiloto-v[0-9]+$/.test(k)&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim()))});
 
 let puts=0;
 async function trimTiles(){const c=await caches.open(TILES);const ks=await c.keys();const extra=ks.length-MAX_TILES;

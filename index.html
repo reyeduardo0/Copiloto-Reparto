@@ -204,13 +204,19 @@ body:has(.sv-view[style*="flex"]) .vpanel{z-index:3250;bottom:calc(16px + env(sa
       <div class="split">
         <div class="col">
           <div class="panel">
-            <h2>Paradas del día</h2>
+            <div class="inline" style="justify-content:space-between"><h2>Paradas del día</h2>
+<a class="btn primary" href="https://portal-reparto-madrid.reyeduardo0.chatgpt.site/" target="_blank" rel="noopener noreferrer">Abrir Portal privado ↗</a></div>
+<p class="help">En Portal puedes localizar etiquetas y dictados con openrouteservice y calcular rutas desde el aparcamiento. Los repartos de ambas aplicaciones se guardan por separado.</p>
             <p class="help">Introduce las paradas en el orden que marca la app de Amazon. El número de parada es el de su secuencia.</p>
             <div class="inline">
               <div class="field" style="max-width:110px"><label for="qSeq">Parada</label><input id="qSeq" type="number" inputmode="numeric"></div>
               <div class="field" style="flex:4;min-width:220px"><label for="qAddr">Dirección</label><input id="qAddr" type="text" list="addrList" autocomplete="off" placeholder="Calle Mayor 12, 28801"></div>
             </div>
             <datalist id="addrList"></datalist>
+<div class="inline">
+<div class="field" style="flex:1"><label for="qEntrance">Portal / bloque</label><input id="qEntrance" placeholder="Portal B"></div>
+<div class="field" style="flex:1"><label for="qDoor">Piso / puerta</label><input id="qDoor" placeholder="5º B"></div>
+</div><p id="addressReview" class="help" role="status"></p>
             <div class="inline">
               <div class="field" style="max-width:110px"><label for="qPkg">Bultos</label><input id="qPkg" type="number" inputmode="numeric" value="1" min="1"></div>
               <label class="check"><input id="qBulky" type="checkbox"> Voluminoso</label>
@@ -872,6 +878,64 @@ function notesFor(stop){const k=normKey(stop.addr);return notes.filter(n=>n.key=
 /* ================= ROUTE: input ================= */
 const byId=id=>route.stops.find(s=>s.id===id);
 const nextSeq=()=>route.stops.length?Math.max(...route.stops.map(s=>s.seq))+1:1;
+const parseMobileStop=(()=>{
+const units='cero uno dos tres cuatro cinco seis siete ocho nueve diez once doce trece catorce quince dieciseis diecisiete dieciocho diecinueve veinte veintiuno veintidos veintitres veinticuatro veinticinco veintiseis veintisiete veintiocho veintinueve'.split(' ')
+const tens='treinta cuarenta cincuenta sesenta setenta ochenta noventa'.split(' ')
+const hundreds='ciento doscientos trescientos cuatrocientos quinientos seiscientos setecientos ochocientos novecientos'.split(' ')
+function numbers(text){
+ const words=text.split(/\s+/), out=[]
+ const clean=i=>words[i]?.toLowerCase().normalize('NFD').replace(/\p{M}/gu,'')
+ for(let i=0;i<words.length;i++){
+  const h=hundreds.indexOf(clean(i))+1
+  let value=h*100
+  if(h)i++
+  const t=tens.indexOf(clean(i)),u=units.indexOf(clean(i))
+  if(t>=0){
+   value+=(t+3)*10
+   const next=units.indexOf(clean(i+2))
+   if(clean(i+1)==='y'&&next>0&&next<10){value+=next;i+=2}
+  }else if(u>=0)value+=u
+  else if(h)i--
+  else if(clean(i)==='cien')value=100
+  else {out.push(words[i]);continue}
+  out.push(String(value))
+ }
+ return out.join(' ')
+}
+const street=/^(?:calle\b|c\/|avenida\b|avda?\.?\s|paseo\b|plaza\b|glorieta\b|camino\b|ronda\b|carretera\b|travesía\b|gran vía\b|cuesta\b)/i
+function parseStop(raw,photo=false){
+ const lines=raw.split('\n').map(l=>l.trim()).filter(Boolean)
+ const streets=lines.filter(l=>street.test(l))
+ if(photo&&streets.length!==1)throw Error('Encuadra solo la dirección de una etiqueta y repite la foto o dicta la parada.')
+ let s=(photo?streets[0]:raw).replace(/[,;]+/g,' ').replace(/\s+/g,' ').trim()
+ if(!photo)s=numbers(s.replace(/\b(?:número|numero|código postal|codigo postal)\b/gi,'')).replace(/\b(\d ){4}\d\b/g,m=>m.replaceAll(' ',''))
+
+ const postal=(photo?lines.find(l=>/^\d{5}\s/.test(l))||s:s).match(/\b(\d{5})\s+([^,\d]+?)(?:\s+(?:Spain|España)|,|$)/i)
+ if(postal)s=s.split(postal[1])[0].trim()
+ const city=!postal&&/\sMadrid$/i.test(s)?'Madrid':''
+ if(city)s=s.slice(0,-6).trim()
+ const split=s.match(/^(.+?\s\d{1,4}[a-z]?)\s+((?:portal|bloque|escalera|piso|planta|puerta|bajo|primer|segund|tercer|cuart|quint|sext|séptim|octav|noven|décim|\d).*)$/i)
+ const address=(split?.[1]||s)+(postal?', '+postal[1]+' '+postal[2].trim().replace(/\bMadrid Madrid\b/i,'Madrid'):city?', Madrid':'')
+ let tail=split?.[2]||''
+ const entrance=tail.match(/^(?:(?:portal|bloque|escalera)\s+[\wñ-]+\s*)+/i)?.[0].trim()||''
+ tail=tail.slice(entrance.length).trim().replace(/^(piso|planta)\s+/i,'').replace(/\bpuerta\s+/i,'')
+ const ord=['primero','segundo','tercero','cuarto','quinto','sexto','séptimo','octavo','noveno','décimo']
+ tail=tail.replace(/^\S+/,w=>ord.includes(w.toLowerCase())?String(ord.indexOf(w.toLowerCase())+1):w)
+ const tidy=v=>v.replace(/\b(be|uve|ce|de|efe|ge|hache|jota|ele|eme|ene|pe|erre|ese|te|[a-z])$/i,w=>({be:'B',uve:'V',ce:'C',de:'D',efe:'F',ge:'G',hache:'H',jota:'J',ele:'L',eme:'M',ene:'N',pe:'P',erre:'R',ese:'S',te:'T'})[w.toLowerCase()]||w.toUpperCase())
+ const door=tidy(tail.replace(/^(\d+)\s*[.º°ª]*\s*([a-z]+)?$/i,(_,n,l)=>n+'º'+(l?' '+l:'')))
+ return {address,entrance:tidy(entrance),door}
+}
+
+return parseStop
+})();
+function fillMobileStop(raw,photo=false){
+ const draft=parseMobileStop(raw,photo)
+ if(!draft.address||photo&&!/\d/.test(draft.address.split(',')[0]))throw Error("Falta el número")
+ $("#qAddr").value=draft.address
+ $("#qEntrance").value=draft.entrance
+ $("#qDoor").value=draft.door.includes("%")?"":draft.door
+ $("#addressReview").textContent=draft.door.includes("%")?"Puerta ilegible. Comprueba el piso y la letra antes de añadir.":"Revisa calle, número, portal y puerta. Al añadir la parada se buscarán sus coordenadas."
+}
 function newStop(seq,addr,pkgs,bulky){return{id:uid(),seq,addr:addr.trim(),pkgs:Math.max(1,pkgs||1),bulky:!!bulky,geo:"pending",done:false}}
 function parseLines(text){
   const out=[];let next=nextSeq();
@@ -902,30 +966,35 @@ function addStops(list){
 }
 $("#qAdd").addEventListener("click",()=>{
   const addr=$("#qAddr").value.trim();if(!addr){toast("Escribe la dirección");return}
-  const seq=num($("#qSeq").value);addStops([newStop(isFinite(seq)?seq:nextSeq(),addr,num($("#qPkg").value)||1,$("#qBulky").checked)]);
+  const seq=num($("#qSeq").value);const stop=newStop(isFinite(seq)?seq:nextSeq(),addr,num($("#qPkg").value)||1,$("#qBulky").checked)
+  stop.access=[$("#qEntrance").value.trim(),$("#qDoor").value.trim()].filter(Boolean).join(" · ")
+  addStops([stop]);if(!route.stops.includes(stop))return
+  $("#qEntrance").value="";$("#qDoor").value="";$("#addressReview").textContent="";$("#ocrBox").style.display="none";
   $("#qAddr").value="";$("#qPkg").value=1;$("#qBulky").checked=false;$("#qAddr").focus();
 });
 $("#qAddr").addEventListener("keydown",e=>{if(e.key==="Enter")$("#qAdd").click()});
 $("#bulkAdd").addEventListener("click",()=>{const l=parseLines($("#bulkIn").value);if(!l.length){toast("No se ha reconocido ninguna parada");return}addStops(l);$("#bulkIn").value="";toast(l.length+" paradas añadidas")});
 $("#qVoice").addEventListener("click",()=>{
   const SR=window.SpeechRecognition||window.webkitSpeechRecognition;if(!SR){toast("Este navegador no permite dictado");return}
-  const r=new SR();r.lang="es-ES";r.interimResults=false;r.onresult=e=>{$("#qAddr").value=e.results[0][0].transcript};r.onerror=()=>toast("No se entendió, prueba otra vez");r.start();toast("Habla ahora…");
+  const r=new SR();r.lang="es-ES";r.interimResults=false;r.onresult=e=>{fillMobileStop(e.results[0][0].transcript)};r.onerror=()=>toast("No se entendió, prueba otra vez");r.start();toast("Habla ahora…");
 });
 $("#qOcr").addEventListener("change",async e=>{
   const f=e.target.files[0];if(!f)return;e.target.value="";
   if(S.aiLabel){toast("Leyendo la etiqueta con IA…");const r=await aiLabel(f);
-    if(r.direccion){$("#qAddr").value=r.direccion;if(r.numero)$("#qSeq").value=r.numero;$("#ocrBox").style.display="none";
+    if(r.direccion){fillMobileStop(r.direccion);if(r.numero)$("#qSeq").value=r.numero;$("#ocrBox").style.display="none";
       say(`He leído: ${r.direccion}${r.numero?", parada "+r.numero:""}. Revísala y pulsa «Añadir parada».`);$("#qAddr").focus();return}
     toast(r.error==="ilegible"?"No se lee bien la dirección: repite la foto con más luz":(AI_ERR[r.error]||AI_ERR.ia)+" Uso el lector sencillo.");
     if(r.error==="ilegible")return}
   try{if(!window.Tesseract){toast("Preparando lector (solo la primera vez)…");await loadScript("https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js")}
-    toast("Leyendo etiqueta…");const small=await compress(f,1800);const r=await Tesseract.recognize(small||f,"spa");
+    toast("Leyendo etiqueta…");const small=await compress(f,3500);const worker=await Tesseract.createWorker("spa");let r;
+    try{await worker.setParameters({tessedit_pageseg_mode:"11"});r=await worker.recognize(small||f)}finally{await worker.terminate()}
     $("#ocrOut").value=r.data.text.trim();$("#ocrBox").style.display="block";
+    try{fillMobileStop(r.data.text,true)}catch{toast("Selecciona la línea de dirección o repite la foto.")}
   }catch(err){toast("No se pudo leer la etiqueta. Escribe o dicta la dirección.")}
 });
 $("#ocrUse").addEventListener("click",()=>{const t=$("#ocrOut");let s=t.value.slice(t.selectionStart,t.selectionEnd).trim();
   if(!s)s=(t.value.split("\n").find(l=>/\d/.test(l)&&/[a-z]{3}/i.test(l))||"").trim();
-  $("#qAddr").value=s.replace(/\s+/g," ");$("#ocrBox").style.display="none";$("#qAddr").focus()});
+  if(!s)return;fillMobileStop(s.replace(/\s+/g," "));$("#ocrBox").style.display="none";$("#qAddr").focus()});
 
 /* ================= IMPORTAR ITINERARIO DESDE CAPTURAS =================
    Sin IA: lector de texto en el propio dispositivo + reglas. Con IA (si «Leer las etiquetas con la IA» está activado): más preciso.
@@ -1108,7 +1177,7 @@ function renderRoute(){
       if(t&&t.idx!==lastT){lastT=t.idx;html+=`<div class="tramo-h" style="color:${COLORS[t.idx%COLORS.length]}">G${t.idx+1} · ${t.nogeo?"sin ubicación":t.park.name?esc(t.park.name):"aparcamiento sugerido"} · ${esc(t.zone)}</div>`}
       const tag=s.fail?`<span class="tag bad">No entregada · ${esc(failTxt(s))}</span>`:s.cancel?'<span class="tag bad">Quitada</span>':s.geo==="approx"?'<span class="tag warn">Aproximada: revísala</span>':s.geo==="fail"?'<span class="tag bad">No encontrada</span>':s.geo==="pending"?'<span class="tag warn">Localizando</span>':s.geo==="manual"?'<span class="tag good">Fijada</span>':"";
       const nn=notesFor(s);
-      html+=`<div class="item"><div class="t">${s.seq}. ${esc(s.addr)} ${s.pkgs>1?`<span class="tag">${s.pkgs} bultos</span>`:""}${s.bulky?'<span class="tag warn">Voluminoso</span>':""}${tag}</div>
+      html+=`<div class="item"><div class="t">${s.seq}. ${esc(s.addr)}${s.access?" · "+esc(s.access):""} ${s.pkgs>1?`<span class="tag">${s.pkgs} bultos</span>`:""}${s.bulky?'<span class="tag warn">Voluminoso</span>':""}${tag}</div>
         <div class="a">${hasLL(s)?`<button class="btn small" data-sv="${s.lat},${s.lon}" data-svl="${esc(s.addr)}">Ver portal</button>`:""}<button class="btn small" data-pick="${s.id}">Fijar en mapa</button><button class="btn small" data-edit="${s.id}">Editar</button><button class="btn small bad" data-rm="${s.id}">Quitar</button></div>
         <div class="m">${nn.map(n=>esc(n.text)).join(" · ")}</div></div>`;
     }
@@ -1195,7 +1264,7 @@ function renderDeliv(refit=true){
   </div>`;
   for(const s of ss){const nn=notesFor(s);
     html+=`<div class="stop ${s.done?"done":""}"><div class="seq" style="color:${COLORS[t.idx%COLORS.length]}">${s.seq}</div>
-      <div><div class="addr">${esc(s.addr)}${s.fail?` <span class="tag bad">No entregada · ${esc(failTxt(s))}</span>`:""}${s.retry&&!s.done?' <span class="tag warn">Reintento</span>':""}</div><div class="status">${s.pkgs} bulto${s.pkgs>1?"s":""}${s.bulky?" · voluminoso":""}${hasLL(s)&&here?" · a "+Math.round(m(here,s))+" m de ti":""}</div>
+      <div><div class="addr">${esc(s.addr)}${s.access?" · "+esc(s.access):""}${s.fail?` <span class="tag bad">No entregada · ${esc(failTxt(s))}</span>`:""}${s.retry&&!s.done?' <span class="tag warn">Reintento</span>':""}</div><div class="status">${s.pkgs} bulto${s.pkgs>1?"s":""}${s.bulky?" · voluminoso":""}${hasLL(s)&&here?" · a "+Math.round(m(here,s))+" m de ti":""}</div>
       ${nn.map(n=>`<div class="note">${esc(n.text)} ${n.photo?`<button class="btn small" data-photo="${n.id}">Ver portal</button>`:""}</div>`).join("")}</div>
       <div class="acts">
         <button class="btn ${s.done?"":"good"}" data-done="${s.id}">${s.done?"Deshacer":"Entregada"}</button>
