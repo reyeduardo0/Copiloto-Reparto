@@ -205,9 +205,10 @@ body:has(.sv-view[style*="flex"]) .vpanel{z-index:3250;bottom:calc(16px + env(sa
         <div class="col">
           <div class="panel">
             <div class="inline" style="justify-content:space-between"><h2>Paradas del día</h2>
-<a class="btn primary" href="https://portal-reparto-madrid.reyeduardo0.chatgpt.site/" target="_blank" rel="noopener noreferrer">Abrir Portal privado ↗</a></div>
-<p class="help">En Portal puedes localizar etiquetas y dictados con openrouteservice y calcular rutas desde el aparcamiento. Los repartos de ambas aplicaciones se guardan por separado.</p>
-            <p class="help">Introduce las paradas en el orden que marca la app de Amazon. El número de parada es el de su secuencia.</p>
+<a class="btn primary" href="https://portal-reparto-madrid.reyeduardo0.chatgpt.site/" rel="noreferrer">Abrir Copiloto unificado</a></div>
+<p class="help">Para llevar tu reparto actual a la versión privada, descarga una copia y elige «Importar reparto» allí. Conserva este archivo en privado. Los cambios posteriores se sincronizan dentro de la versión unificada.</p>
+<button id="exportDay" class="btn">Descargar reparto actual</button>
+<p class="help">Introduce las paradas en el orden que marca la app de Amazon. El número de parada es el de su secuencia.</p>
             <div class="inline">
               <div class="field" style="max-width:110px"><label for="qSeq">Parada</label><input id="qSeq" type="number" inputmode="numeric"></div>
               <div class="field" style="flex:4;min-width:220px"><label for="qAddr">Dirección</label><input id="qAddr" type="text" list="addrList" autocomplete="off" placeholder="Calle Mayor 12, 28801"></div>
@@ -2541,6 +2542,13 @@ function checkNewDay(){
 $("#dayWarnNew").addEventListener("click",()=>{$("#dayWarn").hidden=true;if(route.stops.length&&!route.closed)archiveDay();RV=null;route=newRoute();saveRoute();$("#qSeq").value=nextSeq();showView("v-route");toast("Jornada nueva. La anterior está en el historial.")});
 $("#dayWarnKeep").addEventListener("click",()=>{$("#dayWarn").hidden=true;try{localStorage.setItem("dc:dayskip",hoyLocal()+"|"+route.date)}catch(_){}});
 document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")checkNewDay()});
+$("#exportDay").onclick=()=>{
+ if(!route.stops.length)return toast("No hay paradas para exportar")
+ const stops=route.stops.map(({seq,addr,pkgs,bulky,geo,lat,lon,done,fail,cancel,access})=>({seq,addr,pkgs,bulky,geo,lat,lon,done,fail:!!fail,cancel,access}))
+ const a=document.createElement("a")
+ a.href=URL.createObjectURL(new Blob([JSON.stringify({format:"copiloto-1",date:route.date,stops})],{type:"application/json"}))
+ a.download="reparto-"+route.date+".json";a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000)
+}
 /* ================= init ================= */
 /* direcciones localizadas: las de Google caducan a los 30 días (sus condiciones); el resto, si no se usan en 6 meses
    (las fijadas a mano, en 1 año). Así no se acumulan direcciones de clientes para siempre. */
